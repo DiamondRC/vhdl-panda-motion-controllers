@@ -20,6 +20,9 @@ constant widthA: natural := width;
 constant widthB: natural := width;
 constant widthC: natural := width + baseShift;
 constant widthP: natural := max( widthA + widthB, widthC );
+constant widthT: natural := widthP - baseShift;
+constant widthR: natural := widthT + 1;
+constant widthO: natural := widthR - width + 1;
 type t_A is array ( 0 to numNodes - 1 ) of std_logic_vector( widthA - 1 downto 0 );
 type t_B is array ( 0 to numNodes - 1 ) of std_logic_vector( widthB - 1 downto 0 );
 type t_P is array ( 0 to numNodes - 1 ) of std_logic_vector( widthP - 1 downto 0 );
@@ -31,14 +34,22 @@ signal valid: std_logic_vector( 0 to numNodes - 1 ) := ( others => '0' );
 signal data: t_datas( 1 to numNodes - 1 ) := ( others => nulll );
 
 signal bias, dout: t_data := nulll;
+signal valids: std_logic_vector( 2 to numNodes + 2 ) := ( others => '0' );
 signal C: std_logic_vector( widthC - 1 downto 0 ) := ( others => '0' );
 signal pout: std_logic_vector( widthP - 1 downto 0 ) := ( others => '0' );
-signal valids: std_logic_vector( 2 to numNodes + 2 ) := ( others => '0' );
+signal truncated: std_logic_vector( widthT - 1 downto 0 ) := ( others => '0' );
+signal rounded: std_logic_vector( widthR - 1 downto 0 ) := ( others => '0' );
+signal bounded: std_logic_vector( width - 1 downto 0 ) := ( others => '0' );
+signal over: std_logic_vector( widthO - 1 downto 0 ) := ( others => '0' );
 
 begin
 
 vmac_dout <= dout;
 pout <= P( numNodes - 1 );
+truncated <= pout( widthP - 1 downto baseShift );
+rounded <= resize( truncated, widthR ) + 1 when pout( baseShift - 1 ) = '1' else resize( truncated, widthR );
+bounded <= rounded( width - 1 downto 0 ) when uint( over ) = 0 or sint( over ) = -1 else ( width - 1 => '1', others => '0' ) when pout( widthP - 1 ) = '1' else ( width - 1 => '0', others => '1' );
+over <= rounded( widthR - 1 downto width - 1 );
 
 process ( clk ) is
 begin
@@ -100,10 +111,7 @@ if rising_edge( clk ) then
 
   dout.valid <= valids( numNodes + 2 );
   if valids( numNodes + 2 ) = '1' then
-    dout.value <= pout( width + baseShift - 1 downto baseShift );
-    if pout( baseShift - 1 ) = '1' then
-      dout.value <= pout( width + baseShift - 1 downto baseShift ) + 1;
-    end if;
+    dout.value <= bounded;
   elsif dout.valid = '1' then
     dout.value <= ( others => '0' );
   end if;

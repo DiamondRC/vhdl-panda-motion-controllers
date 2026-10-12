@@ -248,6 +248,9 @@ architecture rtl of mlp_node_mac is
 constant widthA: natural := width;
 constant widthB: natural := width;
 constant widthP: natural := widthA + widthB;
+constant widthT: natural := widthP - baseShift;
+constant widthR: natural := widthT + 1;
+constant widthO: natural := widthR - width + 1;
 
 signal valid: std_logic_vector( 1 to 3 ) := ( others => '0' );
 
@@ -259,12 +262,22 @@ signal B: std_logic_vector( widthB - 1 downto 0 ) := ( others => '0' );
 -- step 2
 
 signal P: std_logic_vector( widthP - 1 downto 0 ) := ( others => '0' );
+signal truncated: std_logic_vector( widthT - 1 downto 0 ) := ( others => '0' );
+signal rounded: std_logic_vector( widthR - 1 downto 0 ) := ( others => '0' );
+signal bounded: std_logic_vector( width - 1 downto 0 ) := ( others => '0' );
+signal over: std_logic_vector( widthO - 1 downto 0 ) := ( others => '0' );
 
 -- step 3
 
 signal dout: t_data := nulll;
 
 begin
+
+-- step 2
+truncated <= P( widthP - 1 downto baseShift );
+rounded <= resize( truncated, widthR ) + 1 when P( baseShift - 1 ) = '1' else resize( truncated, widthR );
+bounded <= rounded( width - 1 downto 0 ) when uint( over ) = 0 or sint( over ) = -1 else ( width - 1 => '1', others => '0' ) when P( widthP - 1 ) = '1' else ( width - 1 => '0', others => '1' );
+over <= rounded( widthR - 1 downto width - 1 );
 
 -- step 3
 mac_dout <= dout;
@@ -297,10 +310,7 @@ if rising_edge( clk ) then
 
   dout.valid <= valid( 2 );
   if valid( 2 ) = '1' then
-    dout.value <= P( width + baseShift - 1 downto baseShift );
-    if P( baseShift - 1 ) = '1' then
-      dout.value <= P( width + baseShift - 1 downto baseShift ) + 1;
-    end if;
+    dout.value <= bounded;
   elsif dout.valid = '1' then
     dout.value <= ( others => '0' );
   end if;
