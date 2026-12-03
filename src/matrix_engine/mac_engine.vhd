@@ -7,6 +7,14 @@
 
 --------------------------------------------------------------------------------
 -- The MAC Engine
+--
+-- The single-lane, fixed-shape interface for the LQR built on mac_core.
+--
+-- One wide lane w/ the M x N gains in one bank at address row * N + col,
+-- the parallel state vector is read live by column and each row's sum
+-- is latched into u_o as it is fed.
+--
+-- Timing handled by the core: done_o pulses once every row of u_o is in place.
 --------------------------------------------------------------------------------
 
 library ieee;
@@ -51,196 +59,60 @@ entity mac_engine is
 end entity mac_engine;
 
 architecture main of mac_engine is
-    -- FSM
-    signal state : engine_state := IDLE;
-
-    -- BRAM
-    constant DEPTH : natural := M * N;
-    constant DATA_W : natural := LANE_B_W;
-    constant NUM_BUFFERS : natural := 2;
-    signal gain_addr : unsigned(ceil_log2(DEPTH) - 1 downto 0);
-
-    -- Lane wiring
-    signal lane_a : signed(LANE_A_W - 1 downto 0); -- State
-    signal lane_b : signed(LANE_B_W  - 1 downto 0); -- Gains
-    signal lane_load : std_logic;
-    signal lane_en : std_logic;
-    signal lane_acc : signed(LANE_ACC_W  - 1 downto 0);
-
-    -- Vector ranges
-    signal row : natural range 0 to M - 1 := 0;
-    signal col : natural range 0 to N - 1 := 0;
-    signal drain_cnt : natural range 0 to 4 := 0;
-
-    -- Pipeline registers
-    signal xa_p1 : signed(LANE_A_W - 1 downto 0);
-    signal en_p1 : std_logic;
-    signal ld_p1 : std_logic;
-    signal pass_start : std_logic;
+    -- Core wiring
+    signal x_addr : natural range 0 to N - 1;
+    signal x_sel : signed(LANE_A_W - 1 downto 0);
+    signal res_valid : std_logic;
+    signal res_row : natural range 0 to M - 1;
+    signal res : acc_array(0 to 0)(LANE_ACC_W - 1 downto 0);
 
 begin
-    -- MAC lane
-    u_lane : entity work.mac_lane
+    -- The state is read live, column by column.
+    x_sel <= x_i(x_addr);
+
+    u_core : entity work.mac_core
         generic map (
+            G_LANES => 1,
             A_W => LANE_A_W,
             B_W => LANE_B_W,
-            ACC_W => LANE_ACC_W
-        )
-        port map ( 
-            clk_i => clk_i,
-            init_i => init_i,
-            a_i => lane_a,
-            b_i => lane_b,
-            load_i => lane_load,
-            en_i => lane_en,
-            acc_o => lane_acc
-        );
-
-    -- BRAM gain storage
-    u_store : entity work.bram_buffer
-        generic map (
-            NUM_BUFFERS => NUM_BUFFERS,
-            DEPTH => DEPTH,
-            DATA_W => DATA_W
+            ACC_W => LANE_ACC_W,
+            DEPTH => M * N,
+            MAX_ROWS => M,
+            MAX_COLS => N,
+            G_X_LAT => 0
         )
         port map (
             clk_i => clk_i,
             init_i => init_i,
+            wr_lane_i => 0,
             wr_addr_i => wr_addr_i,
             wr_data_i => wr_data_i,
             wr_en_i => wr_en_i,
-            rd_addr_i => gain_addr,
-            rd_data_o => lane_b,
             commit_i => commit_i,
-            pass_start_i => pass_start,
-            gen_o => gen_o
+            gen_o => gen_o,
+            start_i => start_i,
+            rows_i => M,
+            cols_i => N,
+            w_base_i => (others => '0'),
+            x_addr_o => x_addr,
+            x_i => x_sel,
+            res_valid_o => res_valid,
+            res_row_o => res_row,
+            res_o => res,
+            busy_o => open,
+            done_o => done_o
         );
 
-    -- Every cycle update the BRAM address to fetch next gain.
-    gain_addr <= to_unsigned(row * N + col, gain_addr'length);
-
+    -- Latch each row as the core presents it.
     process(clk_i)
     begin
         if rising_edge(clk_i) then
             if init_i = '1' then
-                -- Core
-                state <= IDLE;
-                done_o <= '0';
-
-                -- Vector ranges
-                row <= 0;
-                col <= 0;
-                drain_cnt <= 0;
-
-                -- BRAM pipelining
-                en_p1 <= '0';
-                ld_p1 <= '0';
-                lane_en <= '0';
-                lane_load <= '0';
-                pass_start <= '0';
-
-                -- Other
                 u_o <= (others => (others => '0'));
-            else
-                -- ------------------------
-                -- BRAM reads (every cycle)
-                -- ------------------------
-
-                -- Stage 1 - capture
-                --
-                -- Gains arrive from BRAM 2 cycles late,
-                -- however x, load and en are available immediately.
-                if state = FEED then
-                    -- Buffer state,
-                    -- enable processing.
-                    xa_p1 <= x_i(col);
-                    en_p1 <= '1';
-
-                    -- Handle accumulation.
-                    -- If first term in a new row...
-                    if col = 0 then
-                        -- ...overwrite accumuator,
-                        -- new sum. Or...
-                        ld_p1 <= '1';
-                    else
-                        -- ...continue accumulating.
-                        ld_p1 <= '0';
-                    end if;
-                else
-                    -- Do not pass state,
-                    -- do not load/enable.
-                    en_p1 <= '0';
-                    ld_p1 <= '0';
-                end if;
-
-                -- Do not stream new data whislt we're
-                -- working!
-                pass_start <= '0';
-
-                -- Stage 2 - pipeline for a cycle
-                lane_a <= xa_p1; -- send state
-                lane_en <= en_p1;
-                lane_load <= ld_p1;
-
-                -- ------------------------
-                -- FSM lane
-                -- ------------------------
-                case state is
-                    -- Waiting for a start signal
-                    when IDLE =>
-                        done_o <= '0';
-
-                        if start_i = '1' then
-                            row <= 0;
-                            state <= FEED;
-                            -- Begin pass at start of
-                            -- new state processing.
-                            pass_start <= '1';
-                        end if;
-
-                    -- Feed lane(s) with all column items
-                    when FEED =>
-                        -- Once fed advance
-                        if col = N - 1 then
-                            col <= 0;
-                            state <= DRAIN;
-                        else 
-                            col <= col + 1;
-                        end if;
-
-                    -- Wait for lane calculations
-                    when DRAIN =>
-                        -- Await the 4 cycle lane latency
-                        -- Last term 2 cycles to read + 2 to process
-                        if drain_cnt = 3 then
-                            state <= CAPTURE;
-                            drain_cnt <= 0;
-                        else
-                            drain_cnt <= drain_cnt + 1;
-                        end if;
-
-                    -- Store lane calculation results
-                    when CAPTURE =>
-                        -- Return the current result
-                        u_o(row) <= lane_acc;
-
-                        -- Decided if we advance or finish.
-                        -- Have all rows been processed?
-                        if row < M - 1 then
-                            row <= row + 1;
-                            state <= FEED;
-                        else 
-                            state <= DONE;
-                        end if;
-
-                    -- All rows have been processed, finish.
-                    when DONE =>
-                        done_o <= '1';
-                        state <= IDLE;
-
-                end case;
+            elsif res_valid = '1' then
+                u_o(res_row) <= res(0);
             end if;
-        end if; -- clk
+        end if;
     end process;
 
 end main;

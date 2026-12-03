@@ -17,11 +17,12 @@ use ieee.numeric_std.all;
 use work.panda_consts.all;
 -- use work.fp_utils.all;
 use work.num_utils.all;
+use work.mac_utils.all;
 
 entity mac_lane is
     generic (
-        A_W : natural := DSP_COEFF_W; -- 25-bit operand (WIDE) 
-        B_W : natural := DSP_DATA_W; -- 18-bit operand (NARROW)
+        A_W : natural := DSP_COEFF_W; -- Wide operand, the DSP's A port
+        B_W : natural := DSP_DATA_W; -- Narrow operand, its B port
         ACC_W : natural := DSP_ACC_W -- Accumulator
     );
     port (
@@ -41,10 +42,10 @@ end entity mac_lane;
 architecture main of mac_lane is
     -- Constants
     constant PROD_W : natural := A_W + B_W ;
-    constant N_A : natural := num_chunks(A_W, DSP_COEFF_W); -- # 25 bit DSP chunks
-    constant N_B : natural := num_chunks(B_W, DSP_DATA_W); -- # 18 bit DSP chunks
-    constant A_STRIDE : natural := DSP_COEFF_W - 1; -- 24
-    constant B_STRIDE : natural := DSP_DATA_W  - 1; -- 17
+    constant N_A : natural := num_chunks(A_W, DSP_COEFF_W); -- A-port chunks
+    constant N_B : natural := num_chunks(B_W, DSP_DATA_W); -- B-port chunks
+    constant A_STRIDE : natural := DSP_COEFF_W - 1; -- Unsigned low chunks
+    constant B_STRIDE : natural := DSP_DATA_W - 1;
 
     -- Arrays
     type a_chunks_t is array (0 to N_A - 1) of signed(DSP_COEFF_W - 1 downto 0);
@@ -59,6 +60,20 @@ architecture main of mac_lane is
     signal cell_acc : cell_acc_t;
     signal parts : parts_t; -- stores multiplication result
     signal full_prod : signed(PROD_W - 1 downto 0);
+
+    -- The combining tree: level 0 holds every cell's shifted sum, each
+    -- registered level adds pairs of the one below.
+    constant N_CELLS : positive := N_A * N_B;
+    constant LEVELS : natural := lane_latency(A_W, B_W);
+    type terms_t is array (0 to N_CELLS - 1) of signed(ACC_W - 1 downto 0);
+    type tree_t is array (0 to LEVELS) of terms_t;
+    signal tree : tree_t;
+
+    -- Terms at level 'l'.
+    function level_terms(l : natural) return positive is
+    begin
+        return (N_CELLS + 2 ** l - 1) / 2 ** l;
+    end function;
 
 begin
 
@@ -110,7 +125,7 @@ begin
     -- Multiply and accumulate the result in DSP unit(s).
     gen_a : for i in 0 to N_A - 1 generate
         gen_b : for j in 0 to N_B - 1 generate
-            cell : entity work.panda1_dsp
+            cell : entity work.panda_dsp
                 port map (
                     clk_i => clk_i,
                     rst_i => init_i,
@@ -126,31 +141,39 @@ begin
     end generate;
 
     -- ---------------------------------------------------------------------------
+    -- Combine the cells' sums, modulo ACC_W, in a registered pairwise tree:
+    -- LEVELS cycles, and none for a single cell.
+    gen_cells_a : for i in 0 to N_A - 1 generate
+        gen_cells_b : for j in 0 to N_B - 1 generate
+            tree(0)(i * N_B + j) <= shift_left(
+                resize(cell_acc(i, j), ACC_W), A_STRIDE * i + B_STRIDE * j
+            );
+        end generate;
+    end generate;
 
-    -- Combine all the cell outputs
-    combine : process(cell_acc)
-        variable v : signed(ACC_W - 1 downto 0);
-    begin
-        v := (others => '0');
-        for i in 0 to N_A -1 loop
-            for j in 0 to N_B -1 loop
-                v := v + shift_left(
-                    resize(
-                        cell_acc(i, j), ACC_W
-                    ),
-                    A_STRIDE * i + B_STRIDE * j
-                );
-            end loop;
-        end loop;
-        acc_o <= v;
+    gen_levels : for l in 1 to LEVELS generate
+        process(clk_i)
+        begin
+            if rising_edge(clk_i) then
+                for k in 0 to level_terms(l) - 1 loop
+                    if 2 * k + 1 < level_terms(l - 1) then
+                        tree(l)(k) <= tree(l - 1)(2 * k)
+                            + tree(l - 1)(2 * k + 1);
+                    else
+                        tree(l)(k) <= tree(l - 1)(2 * k);
+                    end if;
+                end loop;
+            end if;
+        end process;
+    end generate;
 
-    end process;
+    acc_o <= tree(LEVELS)(0);
 
     -- ---------------------------------------------------------------------------
     
 
     -- -- A single PandA DSP.
-    -- DSP : entity work.panda1_dsp
+    -- DSP : entity work.panda_dsp
     -- port map (
     --     clk_i => clk_i,
     --     rst_i => init_i,

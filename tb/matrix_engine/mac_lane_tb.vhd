@@ -13,6 +13,7 @@ use work.panda_consts.all;
 -- use work.fp_utils.all;
 use work.num_utils.all;
 use work.matrix_consts.all;
+use work.mac_utils.all;
 
 
 entity mac_lane_td is
@@ -21,6 +22,8 @@ end entity mac_lane_td;
 architecture rtl of mac_lane_td is
     -- System
     constant p_clk_period : time := MASTER_CLK_PERIOD;
+    -- Edges after the en-drop until the lane holds the full sum
+    constant LANE_SETTLE : positive := 3;
     signal sim_done : boolean := false;
     signal fail : std_logic := '0';
 
@@ -82,9 +85,13 @@ architecture rtl of mac_lane_td is
         b_i <= b2;
         wait until rising_edge(clk_i);
 
-        -- Drop enable to let the accumulator settle
+        -- Drop enable to let the accumulator settle: the last
+        -- term lands two edges after this one, then the lane's
+        -- combining tree.
         en_i <= '0';
-        wait until rising_edge(clk_i);
+        for i in 1 to LANE_SETTLE + lane_latency(a_i'length, b_i'length) loop
+            wait until rising_edge(clk_i);
+        end loop;
 
         -- Report test result
         if acc_o /= exp then

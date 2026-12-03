@@ -98,7 +98,9 @@ end entity lqr;
 architecture main of lqr is
     -- Constants
     constant REF : positive := resolve_ref(N, G_REF); -- Setpoint block width
-    constant N_INT : positive := n_int(N, M, REF, G_PHI, G_UPREV, G_SETPOINT, G_AFFINE);
+    -- Selected name: GHDL hides the function behind the homograph constant.
+    constant N_INT : positive :=
+        work.lqr_consts.n_int(N, M, REF, G_PHI, G_UPREV, G_SETPOINT, G_AFFINE);
     constant FEAT_BASE : natural := N; -- [ state | features | u_prev | setpoint | affine ]
     constant UPREV_BASE : natural := N + G_PHI;
     -- Ports are always active => tie off SP rather than handling w/ generators

@@ -1,5 +1,5 @@
 --------------------------------------------------------------------------------
---  File:   panda1_dsp.vhd
+--  File:   panda_dsp.vhd
 --  Desc:   A single DSP48E1 unit on the PandA.
 --          Adapted from the Xilinx HDL Language Template, version 2023.2
 --          DSP48E1: 48-bit Multi-Functional Arithmetic Block, Virtex-7
@@ -18,18 +18,20 @@ library ieee;
 use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;
 
-entity panda1_dsp is
+use work.panda_consts.all;
+
+entity panda_dsp is
     port (
         clk_i, rst_i, load_i, en_i : in std_logic;
-        a_i : in signed(24 downto 0);
-        b_i : in signed(17 downto 0);
-        pcin_i : in signed(47 downto 0);
-        acc_o : out signed(47 downto 0);
-        pcout_o : out signed(47 downto 0)
+        a_i : in signed(DSP_COEFF_W - 1 downto 0);
+        b_i : in signed(DSP_DATA_W - 1 downto 0);
+        pcin_i : in signed(DSP_ACC_W - 1 downto 0);
+        acc_o : out signed(DSP_ACC_W - 1 downto 0);
+        pcout_o : out signed(DSP_ACC_W - 1 downto 0)
     );
-end entity panda1_dsp;
+end entity panda_dsp;
 
-architecture trl of panda1_dsp is
+architecture trl of panda_dsp is
     -- 
     signal p_slv : std_logic_vector(47 downto 0);
     signal pcout_slv : std_logic_vector(47 downto 0);

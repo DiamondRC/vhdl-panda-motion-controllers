@@ -44,6 +44,44 @@ package fp_utils is
         MODE : round_mode
     ) return signed;
 
+
+    -- Signed bits holding 'v', and every value of 'v'.
+    function bits_for(v : integer) return positive;
+    function max_bits(v : integer_vector) return positive;
+
+    -- 'x / 2^shift' rounded by 'mode', resized to 'out_len' without saturation.
+    function rescale(
+        x : signed; shift : natural; out_len : natural; mode : round_mode
+    ) return signed;
+
+    -- 'x * mult / 2^shift' rounded by 'mode', resized to 'out_len':
+    -- an integer multiplier and a shift stand in for a real factor.
+    function scale(
+        x : signed;
+        mult : integer;
+        shift : natural;
+        out_len : natural;
+        mode : round_mode
+    ) return signed;
+
+    -- As scale, the multiplier at a given width:
+    -- for one chosen at run time from a vector,
+    -- sized once by max_bits.
+    function scale_w(
+        x : signed;
+        mult : integer;
+        mult_w : positive;
+        shift : natural;
+        out_len : natural;
+        mode : round_mode
+    ) return signed;
+
+    -- 'v', or zero when it is negative.
+    function non_negative(v : signed) return signed;
+
+    -- |v| as a 'w'-bit unsigned, exact for every 'v'.
+    function magnitude(v : signed; w : positive) return unsigned;
+
 end package fp_utils;
 
 
@@ -186,6 +224,89 @@ package body fp_utils is
         end case;
 
         return saturate(rounded, OUT_LEN);
+    end function;
+
+
+    function bits_for(v : integer) return positive is
+        variable n : positive := 1;
+        variable m : integer := v;
+    begin
+        if m < 0 then
+            m := -(m + 1);
+        end if;
+
+        while m > 0 loop
+            m := m / 2;
+            n := n + 1;
+        end loop;
+
+        return n;
+    end function;
+
+    function max_bits(v : integer_vector) return positive is
+        variable n : positive := 1;
+    begin
+        for k in v'range loop
+            n := maximum(n, bits_for(v(k)));
+        end loop;
+
+        return n;
+    end function;
+
+    function rescale(
+        x : signed; shift : natural; out_len : natural; mode : round_mode
+    ) return signed is
+    begin
+        case mode is
+            when HALF_AWAY => return round_half_away(x, shift, out_len);
+            when HALF_EVEN => return round_half_even(x, shift, out_len);
+        end case;
+    end function;
+
+    function scale(
+        x : signed;
+        mult : integer;
+        shift : natural;
+        out_len : natural;
+        mode : round_mode
+    ) return signed is
+        -- The multiplier at its own width,
+        -- so a constant costs no more DSP width than it needs.
+        constant MULT_W : positive := bits_for(mult);
+        variable p : signed(x'length + MULT_W - 1 downto 0);
+    begin
+        p := x * to_signed(mult, MULT_W);
+
+        return rescale(p, shift, out_len, mode);
+    end function;
+
+    function scale_w(
+        x : signed;
+        mult : integer;
+        mult_w : positive;
+        shift : natural;
+        out_len : natural;
+        mode : round_mode
+    ) return signed is
+        variable p : signed(x'length + mult_w - 1 downto 0);
+    begin
+        p := x * to_signed(mult, mult_w);
+
+        return rescale(p, shift, out_len, mode);
+    end function;
+
+    function non_negative(v : signed) return signed is
+    begin
+        if v(v'high) = '1' then
+            return to_signed(0, v'length);
+        end if;
+
+        return v;
+    end function;
+
+    function magnitude(v : signed; w : positive) return unsigned is
+    begin
+        return resize(unsigned(abs(resize(v, v'length + 1))), w);
     end function;
 
 end package body fp_utils;

@@ -26,5 +26,7 @@ package matrix_consts is
     type mac_acc_vec is array (natural range <>) 
         of signed(LANE_ACC_W - 1 downto 0);
 
+    type acc_array is array (natural range <>) of signed;
+
 
 end package matrix_consts;

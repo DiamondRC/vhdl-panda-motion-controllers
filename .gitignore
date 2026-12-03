@@ -1,5 +1,9 @@
 # build files
 build/vivado/*
+build/ghdl/
+build/cocotb/
+sim_build*/
+results.xml
 vivado.j*
 vivado.l*
 

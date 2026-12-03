@@ -18,6 +18,9 @@
 -- An ongoing computation completes using the old values and the
 -- swap occurs at the pass boundary (pass being one full computation across
 -- all M rows, not just a single row).
+--
+-- There is no reset: loaded contents and the active buffer survive the
+-- PandA reset, and only configuration starts from the INIT_FILE buffer.
 --------------------------------------------------------------------------------
 
 library ieee;
@@ -33,13 +36,15 @@ use work.mac_utils.all;
 
 entity bram_buffer is
     generic (
-        NUM_BUFFERS : positive := 2; -- BRAM instances
+        G_NUM_BUFFERS : positive := 2; -- BRAM instances
         DEPTH : positive := 9; -- Size of BRAM
-        DATA_W : positive := 32 -- ^
+        DATA_W : positive := 32; -- ^
+
+        -- Initial contents of the buffer active after init.
+        INIT_FILE : string := "" -- Baked weights
     );
     port (
         clk_i  : in std_logic; -- PandA master clock
-        init_i : in std_logic; -- PandA reset
 
         -- Write side - DMA fills the inactive buffer
         wr_addr_i : in unsigned(ceil_log2(DEPTH) - 1 downto 0);
@@ -61,34 +66,49 @@ end entity;
 
 architecture main of bram_buffer is
     -- Arrays
-    type buf_out_t is array (0 to NUM_BUFFERS - 1) of signed(DATA_W - 1 downto 0);
+    type buf_out_t is array (0 to G_NUM_BUFFERS - 1)
+        of signed(DATA_W - 1 downto 0);
 
     -- Signals
-    signal active_buf : natural range 0 to NUM_BUFFERS - 1;
-    signal write_buff : natural range 0 to NUM_BUFFERS - 1;
-    signal pending : std_logic;
-    signal gen : unsigned(GEN_W - 1 downto 0);
+    -- The first fill targets buffer 0.
+    signal active_buf : natural range 0 to G_NUM_BUFFERS - 1
+        := G_NUM_BUFFERS - 1;
+    signal write_buff : natural range 0 to G_NUM_BUFFERS - 1;
+    signal pending : std_logic := '0';
+    signal gen : unsigned(GEN_W - 1 downto 0) := (others => '0');
 
     signal buf_rd : buf_out_t; -- N read outputs.
-    signal buf_we : std_logic_vector(0 to NUM_BUFFERS - 1); -- per-buffer write enables
+    -- per-buffer write enables
+    signal buf_we : std_logic_vector(0 to G_NUM_BUFFERS - 1);
+
+    -- Only the buffer active after init starts from the file.
+    function init_for(i : natural) return string is
+    begin
+        if i = G_NUM_BUFFERS - 1 then
+            return INIT_FILE;
+        end if;
+
+        return "";
+    end function;
 
 begin
 
     -- Write the active buffer
-    write_buff <= (active_buf + 1) mod NUM_BUFFERS;
+    write_buff <= (active_buf + 1) mod G_NUM_BUFFERS;
 
     -- Write to the fill buffer
     -- Demux selects which of the buffers to write too.
-    gen_we : for i in 0 to NUM_BUFFERS - 1 generate
+    gen_we : for i in 0 to G_NUM_BUFFERS - 1 generate
         buf_we(i) <= wr_en_i when i = write_buff else '0';
     end generate;
 
     -- Link buffer to all BRAM instances
-    gen_buf : for i in 0 to NUM_BUFFERS - 1 generate
+    gen_buf : for i in 0 to G_NUM_BUFFERS - 1 generate
         u_store : entity work.bram_store
             generic map (
                 DEPTH => DEPTH,
-                DATA_W => DATA_W
+                DATA_W => DATA_W,
+                INIT_FILE => init_for(i)
             )
             port map (
                 clk_i => clk_i,
@@ -110,32 +130,23 @@ begin
     process(clk_i)
     begin
         if rising_edge(clk_i) then
-            if init_i = '1' then
-                -- This resets the MOD so the first 
-                -- fill target buffer is 0.
-                active_buf <= NUM_BUFFERS - 1;
+            -- Check the commit request
+            -- to release a swap.
+            if commit_i = '1' then
+                pending <= '1';
+            end if;
+
+            -- Swap the incoming streamed DMA values
+            -- into the BRAM when safe to do so.
+            if pass_start_i = '1' and pending = '1' then
+                -- Ingest the freshly filled buffer.
+                active_buf <= write_buff;
                 pending <= '0';
-                gen <= (others => '0');
-            else
-                -- Check the commit request
-                -- to release a swap.
-                if commit_i = '1' then
-                    pending <= '1';
-                end if;
-
-                -- Swap the incoming streamed DMA values
-                -- into the BRAM when safe to do so.
-                if pass_start_i = '1' and pending = '1' then
-                    -- Ingest the freshly filled buffer.
-                    active_buf <= write_buff;
-                    pending <= '0';
-                    
-                    -- Increment the generation count (ABA).
-                    -- Writer must not pulse commit again
-                    -- until this increments!
-                    gen <= gen + 1;
-                end if;
-
+                
+                -- Increment the generation count (ABA).
+                -- Writer must not pulse commit again
+                -- until this increments!
+                gen <= gen + 1;
             end if;
         end if;
     end process;

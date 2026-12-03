@@ -28,10 +28,9 @@ architecture rtl of bram_buffer_td is
 
     -- Shared
     signal clk_i : std_logic := '0';
-    signal init_i : std_logic := '0';
 
     -- Buffer constants
-    constant NUM_BUFFERS : natural := 2;
+    constant G_NUM_BUFFERS : natural := 2;
     constant DEPTH : natural := 4;
     constant DATA_W : natural := 16;
 
@@ -164,13 +163,12 @@ begin
 
     uut: entity work.bram_buffer
     generic map (
-        NUM_BUFFERS => NUM_BUFFERS,
+        G_NUM_BUFFERS => G_NUM_BUFFERS,
         DEPTH => DEPTH,
         DATA_W => DATA_W
     )
     port map (
         clk_i => clk_i,
-        init_i => init_i,
 
         wr_addr_i => wr_addr_i,
         wr_data_i => wr_data_i,
@@ -189,11 +187,6 @@ begin
     -- Begin
     wait until rising_edge(clk_i);
 
-    -- Reset the buffer
-    init_i <= '1';
-    wait until rising_edge(clk_i);
-    init_i <= '0';
-    wait until rising_edge(clk_i);
 
     -- ------------------------------------------------------------
     -- Deferred swap / no torn read

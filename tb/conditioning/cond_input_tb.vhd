@@ -19,6 +19,8 @@ end entity cond_input_td;
 architecture rtl of cond_input_td is
     -- System
     constant p_clk_period : time := MASTER_CLK_PERIOD;
+    -- Edges from pos_i to the nm value a tick captures (nm_conversion)
+    constant NM_LATENCY : positive := 3;
     signal sim_done : boolean := false;
     signal fail : std_logic := '0';
 
@@ -83,7 +85,12 @@ architecture rtl of cond_input_td is
         signal fail_o : out std_logic
     ) is
     begin
+        -- The tick captures the nm conversion of pos_i from
+        -- NM_LATENCY edges earlier, so hold it that long first.
         pos_i <= dp;
+        for i in 1 to NM_LATENCY loop
+            wait until rising_edge(clk_i);
+        end loop;
         tick_i <= '1';
         wait until rising_edge(clk_i);
         tick_i <= '0';
