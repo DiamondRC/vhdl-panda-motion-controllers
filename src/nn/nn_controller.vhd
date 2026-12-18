@@ -257,7 +257,7 @@ begin
     end generate;
 
     gen_history : if NN_HIST_TAPS > 0 generate
-        u_history : entity work.nn_history
+        u_history : entity work.nn_history(rtl)
             generic map (
                 N_AXES => NN_AXES,
                 TAPS => NN_HIST_TAPS,
