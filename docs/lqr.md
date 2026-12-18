@@ -359,7 +359,7 @@ A complete update is therefore: one write to GAINS_START, 57 writes to GAINS_DAT
 
 ### Register numbers
 
-Register numbers are assigned by the PandA build from the order of fields in the `.ini`, so they are not fixed by this repository. In the panda-bridge image's `config_d/registers` the LQR block is block 22 with registers INIT 0 and 1, POS0..POS2 2 to 4, SP0..SP2 5 to 7, SV0..SV2 8 to 10, GAINS 11 (START), 12 (DATA) and 13 (LENGTH), COMMIT 14, GEN 15, EXPORT_STATUS 16, U0..U2 18 to 20, and U_VALID at bit-bus index 89. Software should resolve them by name, as the panda-bridge server does.
+Register numbers are assigned by the PandA build from the order of fields in the `.ini`, so they are not fixed by this repository. In the panda-bridge image's `config_d/registers` the LQR block is block 22 with registers INIT 0 and 1, POS0..POS2 2 to 4, SP0..SP2 5 to 7, SV0..SV2 8 to 10, GAINS 11 (START), 12 (DATA) and 13 (LENGTH), COMMIT 14, GEN 15, EXPORT_STATUS 16, U0..U2 at position-bus indices 19 to 21, and U_VALID at bit-bus index 90. Bus indices move when other blocks are added to the app (a third PGEN moved them up by one), so software should resolve them by name, as the panda-bridge server does.
 
 ### EXPORT_STATUS
 

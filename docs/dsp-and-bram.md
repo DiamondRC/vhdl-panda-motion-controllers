@@ -238,7 +238,7 @@ The panda2 column was obtained by elaborating the same blocks with `PANDA_BOARD=
 
 ### Measured after place and route
 
-The estimates can be compared with a real build: janus's image 0.2.0 for the PandABox (`xc7z030sbg485-1`, Vivado 2023.2, `report_utilization -hierarchical` on the routed design). That image carries all three controllers and the reference PID (`brett_pid`).
+The estimates can be compared with a real build: janus's image 0.2.0 for the PandABox (`xc7z030sbg485-1`, Vivado 2023.2, `report_utilization -hierarchical` on the routed design). The report comes from a checkpoint build of 0.2.0 that also carried the reference PID (`brett_pid`). The shipped 0.2.0 bitstream left the reference PID out (126 DSP48E1 in total), but the other blocks are the same, so their rows apply to it.
 
 | block (instance) | DSP48E1 | RAMB36 | RAMB18 | LUTs | flip-flops | estimate (DSP, RAMB18) |
 |---|---|---|---|---|---|---|
