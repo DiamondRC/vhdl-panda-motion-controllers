@@ -310,6 +310,7 @@ def test_nn_mlp(seed):
                 for n in (
                     "nn_report",
                     "nn_act_types",
+                    "nn_scale_pipe",
                     "nn_dense",
                     "nn_relu",
                     "nn_activation",

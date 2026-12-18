@@ -61,7 +61,8 @@ architecture rtl of nn_dense is
     -- Constants
     constant ADDR_W : natural := ceil_log2(ROWS + 1);
     constant SUM_W : natural := ACC_W + 1;
-    constant WIDE_W : natural := SUM_W + bits_for(MULT);
+    constant MULT_W : positive := bits_for(MULT);
+    constant WIDE_W : natural := SUM_W + MULT_W;
     -- Edges from issuing a row to its bias arriving: the registered
     -- address, then bram_store's two read registers.
     constant PIPE : natural := 3;
@@ -81,13 +82,19 @@ architecture rtl of nn_dense is
     signal p_row : row_pipe := (others => 0);
     signal p_acc : acc_pipe := (others => (others => '0'));
 
+    -- The scale pipe's results.
+    signal res_valid : std_logic;
+    signal res_row : std_logic_vector(ADDR_W - 1 downto 0);
+    signal res : signed(OUT_W - 1 downto 0);
+    signal scale_busy : std_logic;
+
 begin
     assert SHIFT < WIDE_W
         report "nn_dense: SHIFT must be below the product's width"
         severity failure;
     assert false
         report cost_line(
-            "nn_dense", PIPE, dense_dsp(ACC_W, MULT),
+            "nn_dense", PIPE + SCALE_LATENCY, dense_dsp(ACC_W, MULT),
             dense_bram18(ROWS, ACC_W)
         )
         severity note;
@@ -107,12 +114,38 @@ begin
             rd_data_o => bias
         );
 
+    -- The bias added, rescaled and saturated, one row per cycle.
+    u_scale : entity work.nn_scale_pipe
+        generic map (
+            A_W => ACC_W,
+            B_W => ACC_W,
+            M_W => MULT_W,
+            C_W => 1,
+            SHIFT => SHIFT,
+            OUT_BITS => OUT_W,
+            OUT_W => OUT_W,
+            TAG_W => ADDR_W,
+            ROUNDING => ROUNDING
+        )
+        port map (
+            clk_i => clk_i,
+            init_i => init_i,
+            valid_i => p_valid(PIPE),
+            tag_i => std_logic_vector(to_unsigned(p_row(PIPE), ADDR_W)),
+            a_i => p_acc(PIPE),
+            b_i => bias,
+            m_i => to_signed(MULT, MULT_W),
+            c_i => (others => '0'),
+            valid_o => res_valid,
+            tag_o => res_row,
+            busy_o => scale_busy,
+            y_o => res
+        );
+
     busy_o <= '1' when count /= 0 or p_valid /= (p_valid'range => '0')
-        else '0';
+        or scale_busy = '1' else '0';
 
     process(clk_i)
-        variable sum : signed(SUM_W - 1 downto 0);
-        variable scaled : signed(WIDE_W - 1 downto 0);
     begin
         if rising_edge(clk_i) then
             out_valid_o <= '0';
@@ -149,12 +182,11 @@ begin
                     p_acc(k) <= p_acc(k - 1);
                 end loop;
 
-                -- The bias has arrived: add, rescale, saturate.
-                if p_valid(PIPE) = '1' then
-                    sum := resize(p_acc(PIPE), SUM_W) + resize(bias, SUM_W);
-                    scaled := scale(sum, MULT, SHIFT, WIDE_W, ROUNDING);
-                    out_o <= saturate(scaled, OUT_W);
-                    out_row_o <= p_row(PIPE);
+                -- The bias has arrived: the pipe adds, rescales and
+                -- saturates. Each row out as it leaves.
+                if res_valid = '1' then
+                    out_o <= res;
+                    out_row_o <= to_integer(unsigned(res_row));
                     out_valid_o <= '1';
                 end if;
             end if;

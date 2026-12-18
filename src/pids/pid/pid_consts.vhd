@@ -32,10 +32,14 @@ package pid_consts is
     constant PID_KV_FRAC : natural := 25;
     constant PID_KI_FRAC : natural := 25;
     constant PID_KD_FRAC : natural := 25;
-    constant PID_POS_FRAC : natural := 15;
     constant PID_DES_FRAC : natural := 10;
     constant PID_INTEGRAL_HEADROOM : natural := 8;
-    constant PID_POS_MULT : positive := 8389;
+    -- Counts to nm: round(0.256 * 2^24) / 2^24, -0.07 ppm. Brett's 8389 / 2^15
+    -- is +46.7 ppm, which the setpoint (in nm) does not share: -23 nm on a
+    -- 500 um hold. The extra multiplier bits shift straight back off, so no
+    -- width changes.
+    constant PID_POS_FRAC : natural := 24;
+    constant PID_POS_MULT : positive := 4294967;
     constant PID_ROUNDING : round_mode := HALF_AWAY;
     constant PID_INTEGRAL_GATE : pid_gate := GATE_ALWAYS;
 

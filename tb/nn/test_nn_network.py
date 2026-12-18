@@ -360,6 +360,7 @@ def sources(extra: list[Path]) -> list[Path]:
             for name in (
                 "nn_report",
                 "nn_act_types",
+                "nn_scale_pipe",
                 "nn_normalise",
                 "nn_dense",
                 "nn_relu",

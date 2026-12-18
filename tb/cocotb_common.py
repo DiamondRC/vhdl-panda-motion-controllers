@@ -113,6 +113,7 @@ NN = [
         ROOT / "src/nn" / f"{name}.vhd"
         for name in (
             "nn_types",
+            "nn_scale_pipe",
             "nn_pwl",
             "nn_features",
             "nn_error_memory",

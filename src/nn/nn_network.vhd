@@ -119,8 +119,9 @@ begin
                 G_DENORMALISE
             ),
             network_dsp(
-                G_NORMALISE, IN_W, IN_MULT, G_LANES, ACT_W, WEIGHT_W, ACC_W,
-                LAYER_MULT, G_DENORMALISE, RAW_W, OUT_MULT
+                G_NORMALISE, IN_W, IN_MULT, IN_SHIFT, G_LANES, ACT_W,
+                WEIGHT_W, ACC_W, LAYER_MULT, G_DENORMALISE, RAW_W, OUT_MULT,
+                OUT_SHIFT
             ),
             network_bram18(
                 G_LANES, WEIGHT_DEPTH, WEIGHT_W, ACT_W, ACC_W, N_INPUTS,
@@ -154,11 +155,30 @@ begin
     end generate;
 
     -- If the inputs are already on the grid write one a cycle,
-    -- so a pass takes the same number of cycles as if it was normalised.
+    -- so a pass takes the same number of cycles as if it was normalised:
+    -- each input is issued, saturated, then held as long as nn_normalise's
+    -- scale pipe would take.
     gen_load : if not G_NORMALISE generate
         signal loading : std_logic := '0';
         signal slot : natural range 0 to N_INPUTS - 1 := 0;
         signal vals : acc_array(0 to N_INPUTS - 1)(IN_W - 1 downto 0);
+
+        -- The issued input, then the saturated input waiting its turn.
+        signal issue_valid : std_logic := '0';
+        signal issue_last : std_logic := '0';
+        signal issue_slot : natural range 0 to N_INPUTS - 1 := 0;
+        signal issue_x : signed(IN_W - 1 downto 0) := (others => '0');
+
+        type data_pipe is array (1 to SCALE_LATENCY) of
+            signed(ACT_W - 1 downto 0);
+        type slot_pipe is array (1 to SCALE_LATENCY) of
+            natural range 0 to N_INPUTS - 1;
+        signal p_valid : std_logic_vector(1 to SCALE_LATENCY)
+            := (others => '0');
+        signal p_last : std_logic_vector(1 to SCALE_LATENCY)
+            := (others => '0');
+        signal p_slot : slot_pipe := (others => 0);
+        signal p_data : data_pipe := (others => (others => '0'));
     begin
         assert ACT_BITS <= ACT_W
             report "nn_network: ACT_BITS must fit ACT_W" severity failure;
@@ -166,26 +186,51 @@ begin
         process(clk_i)
         begin
             if rising_edge(clk_i) then
+                issue_valid <= '0';
                 in_en <= '0';
                 norm_done <= '0';
 
                 if init_i = '1' then
                     loading <= '0';
-                elsif loading = '0' then
-                    if go = '1' then
-                        vals <= x_i;
-                        slot <= 0;
-                        loading <= '1';
-                    end if;
+                    p_valid <= (others => '0');
                 else
-                    in_addr <= slot;
-                    in_data <= resize(saturate(vals(slot), ACT_BITS), ACT_W);
-                    in_en <= '1';
-                    if slot = N_INPUTS - 1 then
-                        loading <= '0';
-                        norm_done <= '1';
+                    if loading = '0' then
+                        if go = '1' then
+                            vals <= x_i;
+                            slot <= 0;
+                            loading <= '1';
+                        end if;
                     else
-                        slot <= slot + 1;
+                        -- Issue one input.
+                        issue_x <= vals(slot);
+                        issue_slot <= slot;
+                        issue_valid <= '1';
+                        if slot = N_INPUTS - 1 then
+                            issue_last <= '1';
+                            loading <= '0';
+                        else
+                            issue_last <= '0';
+                            slot <= slot + 1;
+                        end if;
+                    end if;
+
+                    -- Saturate it, then wait as the scale pipe would.
+                    p_valid(1) <= issue_valid;
+                    p_last(1) <= issue_last;
+                    p_slot(1) <= issue_slot;
+                    p_data(1) <= resize(saturate(issue_x, ACT_BITS), ACT_W);
+                    for k in 2 to SCALE_LATENCY loop
+                        p_valid(k) <= p_valid(k - 1);
+                        p_last(k) <= p_last(k - 1);
+                        p_slot(k) <= p_slot(k - 1);
+                        p_data(k) <= p_data(k - 1);
+                    end loop;
+
+                    if p_valid(SCALE_LATENCY) = '1' then
+                        in_addr <= p_slot(SCALE_LATENCY);
+                        in_data <= p_data(SCALE_LATENCY);
+                        in_en <= '1';
+                        norm_done <= p_last(SCALE_LATENCY);
                     end if;
                 end if;
             end if;

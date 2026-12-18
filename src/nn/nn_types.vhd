@@ -62,13 +62,13 @@ package nn_types is
             NN_POS_W, NN_TAP_BITS, NN_DECAY, NN_GAIN, NN_INTEGRAL_GAIN
         )
         + network_dsp(
-            true, NN_FEATURE_W, NN_INPUT_MULT, NN_LANES, NN_ACT_W,
-            NN_WEIGHT_BITS, NN_ACC_BITS, NN_LAYER_MULT, false, NN_NET_W,
-            (0 => 1)
+            true, NN_FEATURE_W, NN_INPUT_MULT, NN_INPUT_SHIFT, NN_LANES,
+            NN_ACT_W, NN_WEIGHT_BITS, NN_ACC_BITS, NN_LAYER_MULT, false,
+            NN_NET_W, (0 => 1), (0 => 0)
         )
         + output_dsp(
-            NN_TAP_BITS, NN_INTEGRAL_MULT, NN_TANH_BITS, NN_SAFE_LO,
-            NN_SAFE_HI
+            NN_TAP_BITS, NN_INTEGRAL_MULT, NN_INTEGRAL_SHIFT, NN_TANH_BITS,
+            NN_SAFE_LO, NN_SAFE_HI
         )
         + NN_SHAPERS * pwl_dsp(NN_TANH_BITS, NN_TANH_SEG_SHIFT);
     constant NN_BRAM18 : natural :=

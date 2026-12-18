@@ -164,6 +164,7 @@ def test_nn_normalise(seed):
             *common.GLOBAL,
             *common.MATRIX_ENGINE,
             common.ROOT / "src/nn/nn_report.vhd",
+            common.ROOT / "src/nn/nn_scale_pipe.vhd",
             common.ROOT / "src/nn/nn_normalise.vhd",
             out / "nn_normalise_rtw.vhd",
         ],

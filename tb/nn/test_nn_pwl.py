@@ -194,6 +194,7 @@ def test_nn_pwl(seed):
             *common.GLOBAL,
             *common.MATRIX_ENGINE,
             common.ROOT / "src/nn/nn_report.vhd",
+            common.ROOT / "src/nn/nn_scale_pipe.vhd",
             common.ROOT / "src/nn/nn_pwl.vhd",
             out / "nn_pwl_rtw.vhd",
         ],
