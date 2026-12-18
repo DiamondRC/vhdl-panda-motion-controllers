@@ -371,13 +371,14 @@ begin
                         state        <= STAGE_4;
 
                     when STAGE_4     =>
-                        -- if sum_int < max_out and v_des /= 0 then
+                        -- Anti-windup: integrate whenever the output is not
+                        -- saturated. Must keep integrating at rest (v_des = 0)
+                        -- or the integrator freezes and steady-state error
+                        -- persists (matches the C reference's SwZvInt = 0
+                        -- default; gating on v_des /= 0 was the offset bug).
                         if sum_int < resize(
                             signed(max_output_i), sum_int'length
-                        ) and (
-                            v_des_cal /= to_signed(0, V_DES_CAL_SIZE)
-                        )
-                        then
+                        ) then
                             i_scaled <= i_scaled +
                             resize(i_sca_part, I_SCALED_SIZE);
                         end if;
@@ -395,11 +396,9 @@ begin
                         state        <= STAGE_5;
 
                     when STAGE_5     =>
-                        -- if sum_int < max_out and v_des /= 0 then
+                        -- Clamp the integrator whenever it accumulates (STAGE_4).
                         if sum_int < resize(
                             signed(max_output_i), sum_int'length
-                        ) and (
-                            v_des_cal /= to_signed(0, V_DES_CAL_SIZE)
                         ) then
                             if i_scaled > resize(
                                 max_i_term, i_scaled'length

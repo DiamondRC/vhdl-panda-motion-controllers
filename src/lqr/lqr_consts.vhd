@@ -31,7 +31,7 @@ package lqr_consts is
     constant S_F : natural := 10;
     constant G_I : natural := 7;
     constant G_F : natural := 25;
-    constant O_I : natural := 7;
+    constant O_I : natural := 32; -- full panda_port width (matches PID output range)
     constant O_F : natural := 0; -- integer DAC output
 
     -- Q-format dict
