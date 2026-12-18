@@ -17,7 +17,13 @@ package nn_consts is
     constant NN_AXES : positive := 3;
     constant NN_TAPS : positive := 4;
     constant NN_FEATURES : positive := 4;
-    constant NN_SLOTS : positive := NN_FEATURES + NN_TAPS;
+    -- Input history per axis: past readings, then past commands,
+    -- NN_HIST_STRIDE ticks apart, each minus the latest.
+    constant NN_HIST_TAPS : natural := 0;
+    constant NN_HIST_STRIDE : positive := 1;
+    constant NN_HIST_BITS : positive := 32;
+    constant NN_SLOTS : positive :=
+        NN_FEATURES + NN_TAPS + 2 * NN_HIST_TAPS;
     constant NN_LAYERS : positive := 3;
     constant NN_LANES : positive := 16;
     constant NN_WEIGHT_DEPTH : positive := 2048;

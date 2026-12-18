@@ -18,7 +18,10 @@
 -- Each enabled tick runs
 --   nn_features -> nn_error_memory -> nn_normalise -> nn_mlp -> nn_output,
 -- and outputs the command (Q.NN_CMD_FRAC counts) and the DAC word with a
--- valid_o pulse.
+-- valid_o pulse. With NN_HIST_TAPS > 0, nn_history adds each axis's past
+-- readings and commands to the network's inputs, after the error memory's
+-- taps. Its lines fill on the first enabled tick after a disabled one and
+-- advance after every enabled tick.
 -- 
 -- While enable_i is low each tick only tracks the inputs and
 -- holds held_i as the command with the error memory empty,
@@ -121,6 +124,14 @@ architecture rtl of nn_controller is
     signal net_in : acc_array(0 to N_INPUTS - 1)(NN_FEATURE_W - 1 downto 0);
     signal net : nn_net_vec;
     signal new_command : nn_cmd_vec;
+
+    -- Input history (one slot when there is none, unused)
+    constant N_HIST : positive := maximum(NN_AXES * NN_HIST_TAPS, 1);
+    signal hist_reads, hist_cmds : acc_array(0 to N_HIST - 1)
+        (NN_HIST_BITS - 1 downto 0);
+    signal hist_fill, hist_push : std_logic := '0';
+    -- The lines start over on the next enabled tick.
+    signal hist_fresh : std_logic := '1';
 
     -- Weight writes
     signal wr_lane : natural range 0 to NN_LANES - 1;
@@ -235,6 +246,36 @@ begin
         end generate;
 
         integral(a) <= taps(a * NN_TAPS + NN_TAPS - 1);
+
+        -- input history: past readings, then past commands
+        gen_hist : for j in 0 to NN_HIST_TAPS - 1 generate
+            net_in(BASE + NN_FEATURES + NN_TAPS + j) <=
+                resize(hist_reads(a * NN_HIST_TAPS + j), NN_FEATURE_W);
+            net_in(BASE + NN_FEATURES + NN_TAPS + NN_HIST_TAPS + j) <=
+                resize(hist_cmds(a * NN_HIST_TAPS + j), NN_FEATURE_W);
+        end generate;
+    end generate;
+
+    gen_history : if NN_HIST_TAPS > 0 generate
+        u_history : entity work.nn_history
+            generic map (
+                N_AXES => NN_AXES,
+                TAPS => NN_HIST_TAPS,
+                STRIDE => NN_HIST_STRIDE,
+                POS_W => NN_POS_W,
+                CMD_W => NN_CMD_W,
+                OUT_W => NN_HIST_BITS
+            )
+            port map (
+                clk_i => clk_i,
+                init_i => init_i,
+                fill_i => hist_fill,
+                push_i => hist_push,
+                pos_i => pos,
+                cmd_i => command,
+                reads_o => hist_reads,
+                cmds_o => hist_cmds
+            );
     end generate;
 
     -- The neural network itself
@@ -361,10 +402,15 @@ begin
             output_start <= '0';
             valid_o <= '0';
             overrun <= '0';
+            -- One cycle after the tick is sampled (pos holds its reading,
+            -- command the held one), or after the command is out.
+            hist_fill <= '0';
+            hist_push <= '0';
 
             if init_i = '1' then
                 state <= IDLE;
                 command <= (others => (others => '0'));
+                hist_fresh <= '1';
             else
                 case state is
                     when IDLE =>
@@ -375,6 +421,8 @@ begin
                             end loop;
                             if enable_i = '1' then
                                 features_start <= '1';
+                                hist_fill <= hist_fresh;
+                                hist_fresh <= '0';
                                 state <= FEATURES;
                             else
                                 -- Track the inputs and hold, ready to take
@@ -385,6 +433,7 @@ begin
                                 end loop;
                                 command <= held_i;
                                 memory_clear <= '1';
+                                hist_fresh <= '1';
                             end if;
                         end if;
 
@@ -411,6 +460,7 @@ begin
                             command <= new_command;
                             pos_prev <= pos;
                             ref_prev <= ref;
+                            hist_push <= '1';
                             valid_o <= '1';
                             state <= IDLE;
                         end if;

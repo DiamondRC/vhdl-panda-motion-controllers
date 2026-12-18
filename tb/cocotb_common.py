@@ -85,7 +85,7 @@ MATRIX_ENGINE = [
     ROOT / "src/matrix_engine/mac_core.vhd",
 ]
 # The neural-network controller, its generated constants first.
-NN_GENERATED = ROOT / "src/nn/generated"
+NN_GENERATED = Path(os.environ.get("NN_GENERATED", ROOT / "src/nn/generated"))
 # The PID core, its feedforward socket and timing, and what they build on
 # beyond GLOBAL and MATRIX_ENGINE.
 PID = [
@@ -117,6 +117,7 @@ NN = [
             "nn_pwl",
             "nn_features",
             "nn_error_memory",
+            "nn_history",
             "nn_normalise",
             "nn_dense",
             "nn_relu",

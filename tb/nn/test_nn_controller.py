@@ -4,7 +4,8 @@ cocotb replay of the neural-network controller against the integer model.
 Author: richard.cunningham@diamond.ac.uk
 
 Each vector file (written by nn_motion_control export-fpga) is a closed-loop
-run of the bit-exact integer model on the plant under measured noise.
+run of the bit-exact integer model on the plant under measured noise: the
+deployed controller's, and one with an input history (nn_history).
 """
 
 from __future__ import annotations
@@ -181,16 +182,35 @@ async def init_is_a_kill_switch(dut):
     assert int(dut.status_o.value) & 0b110 == 0
 
 
-def test_nn_controller():
+# A controller with an input history: nonzero history weights on the
+# deployed v13t weights, its vectors written by export-fpga.
+HISTORY = Path(__file__).parent / "fixtures/history"
+
+
+def _run(generated: Path, vectors: Path, build_name: str) -> None:
+    sources = [
+        generated / "nn_consts.vhd" if p.name == "nn_consts.vhd" else p
+        for p in common.NN
+    ]
     common.run(
         "nn_controller_tw",
         "test_nn_controller",
         [
             *common.GLOBAL,
             *common.MATRIX_ENGINE,
-            *common.NN,
+            *sources,
             common.ROOT / "tb/nn/nn_controller_tw.vhd",
         ],
         Path(__file__).parent,
-        parameters={"MEM_DIR": f"{common.NN_GENERATED}/"},
+        parameters={"MEM_DIR": f"{generated}/"},
+        build_name=build_name,
+        extra_env={"NN_VECTOR_DIR": str(vectors)},
     )
+
+
+def test_nn_controller():
+    _run(common.NN_GENERATED, VECTOR_DIR, "nn_controller")
+
+
+def test_nn_controller_history():
+    _run(HISTORY / "hdl", HISTORY / "vectors", "nn_controller_history")

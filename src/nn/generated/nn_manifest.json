@@ -48,6 +48,14 @@
    "shift": 15
   }
  },
+ "history": {
+  "taps": 0,
+  "stride": 1,
+  "bits": 32,
+  "reads": "reading[k - lag] - reading[k], Q.position nm",
+  "commands": "command[k - lag] - command[k-1], Q.command counts, the command before DAC rounding",
+  "init": "both lines start full of the first tick's reading and the held command, so every history input starts at 0"
+ },
  "inputs": {
   "slots_per_axis": [
    "velocity",
